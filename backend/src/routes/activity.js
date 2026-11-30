@@ -1,32 +1,27 @@
 const express = require('express');
 const { pool } = require('../database');
 const { authMiddleware } = require('../middleware/auth');
+const { ah } = require('../lib/http');
 
 const router = express.Router();
 router.use(authMiddleware);
 
-// GET /api/activity
-router.get('/', async (req, res) => {
-  const { search, limit } = req.query;
-  let query = `
-    SELECT * FROM activity_log
-    WHERE tenant_id = $1
-  `;
+// GET /api/activity?search=&limit=
+router.get('/', ah(async (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 300, 1), 1000);
   const params = [req.user.tenantId];
-
-  if (search) {
-    query += ` AND (action ILIKE $2 OR user_name ILIKE $2)`;
-    params.push(`%${search}%`);
+  let where = 'tenant_id = $1';
+  if (typeof req.query.search === 'string' && req.query.search.trim()) {
+    params.push(`%${req.query.search.trim().slice(0, 100)}%`);
+    where += ` AND (action ILIKE $2 OR user_name ILIKE $2)`;
   }
-
-  query += ` ORDER BY created_at DESC LIMIT ${parseInt(limit) || 200}`;
-
-  try {
-    const result = await pool.query(query, params);
-    res.json(result.rows);
-  } catch (err) {
-    res.status(500).json({ error: 'Error al obtener actividad' });
-  }
-});
+  params.push(limit);
+  const r = await pool.query(
+    `SELECT id, user_name, action, entity_type, entity_id, created_at FROM activity_log
+     WHERE ${where} ORDER BY created_at DESC LIMIT $${params.length}`,
+    params
+  );
+  res.json(r.rows);
+}));
 
 module.exports = router;

@@ -1,91 +1,116 @@
-require('dotenv').config();
+const { config, validateConfig } = require('./config');
+validateConfig();
 
 const express = require('express');
 const cors = require('cors');
-const { initDB } = require('./database');
-
-const authRoutes = require('./routes/auth');
-const vehicleRoutes = require('./routes/vehicles');
-const clientRoutes = require('./routes/clients');
-const salesRoutes = require('./routes/sales');
-const activityRoutes = require('./routes/activity');
-const tenantRoutes = require('./routes/tenant');
-const publicationRoutes = require('./routes/publications');
+const helmet = require('helmet');
+const { pool, initDB } = require('./database');
+const limits = require('./middleware/rateLimits');
 
 const app = express();
-const PORT = process.env.PORT || 3001;
 
-// ============================================================
-// MIDDLEWARE GLOBAL
-// ============================================================
-app.use(cors({
-  origin: (origin, callback) => {
-    // Allow requests with no origin (mobile apps, curl, etc.)
-    if (!origin) return callback(null, true);
-    const allowed = (process.env.FRONTEND_URL || 'http://localhost:5173')
-      .split(',').map(s => s.trim());
-    if (allowed.some(o => origin === o || origin.endsWith('.onrender.com'))) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
-  credentials: true,
+// Render/Railway/Vercel ponen un proxy adelante: necesario para la IP real (rate limit, logs)
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+// ── Seguridad ────────────────────────────────────────────────
+// La API solo devuelve JSON: política de contenido mínima
+app.use(helmet({
+  contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
-app.use(express.json({ limit: '50mb' })); // Limit alto para fotos base64
 
-// Request logging
+app.use(cors({
+  origin(origin, cb) {
+    // Sin Origin: curl, health checks, redirect de MercadoLibre al callback
+    if (!origin || config.frontendUrls.includes(origin.replace(/\/$/, ''))) return cb(null, true);
+    return cb(null, false);
+  },
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  maxAge: 600,
+}));
+
+// ── Cuerpos: límite chico por defecto, más grande solo donde viajan imágenes ──
+const bigJson = express.json({ limit: '30mb' });
+const docJson = express.json({ limit: '15mb' });
+const smallJson = express.json({ limit: '1mb' });
 app.use((req, res, next) => {
-  console.log(`${new Date().toISOString()} ${req.method} ${req.path}`);
+  if (req.path.startsWith('/api/vehicles')) return bigJson(req, res, next);
+  if (req.path.startsWith('/api/ai/extract-document') || req.path.startsWith('/api/tenant/logo')) return docJson(req, res, next);
+  return smallJson(req, res, next);
+});
+
+// Log de requests (sin query string para no registrar tokens)
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const path = req.originalUrl.split('?')[0];
+    if (path === '/api/health') return;
+    console.log(`${req.method} ${path} ${res.statusCode} ${Date.now() - start}ms`);
+  });
   next();
 });
 
-// ============================================================
-// RUTAS
-// ============================================================
-app.use('/api/auth', authRoutes);
-app.use('/api/vehicles', vehicleRoutes);
-app.use('/api/clients', clientRoutes);
-app.use('/api/sales', salesRoutes);
-app.use('/api/activity', activityRoutes);
-app.use('/api/tenant', tenantRoutes);
-app.use('/api/publications', publicationRoutes);
+app.use('/api', limits.api);
 
-// Health check
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+// ── Rutas ────────────────────────────────────────────────────
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/users', require('./routes/users'));
+app.use('/api/tenant', require('./routes/tenant'));
+app.use('/api/vehicles', require('./routes/vehicles'));
+app.use('/api/clients', require('./routes/clients'));
+app.use('/api/sales', require('./routes/sales'));
+app.use('/api/activity', require('./routes/activity'));
+app.use('/api/ml', require('./routes/ml'));
+app.use('/api/ai', require('./routes/ai'));
+
+// Health check con verificación de base de datos
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  } catch {
+    res.status(503).json({ status: 'error', db: 'unavailable' });
+  }
 });
 
-// 404
-app.use((req, res) => {
-  res.status(404).json({ error: 'Ruta no encontrada' });
-});
+app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 
-// Error global
+// ── Manejo de errores: nunca exponer detalles internos ──
+// eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
-  console.error('Error no manejado:', err);
-  res.status(500).json({ error: 'Error interno del servidor' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'El contenido es demasiado grande (revisá el tamaño de las fotos)' });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'El formato de los datos no es válido' });
+  if (err.expose && err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+  if (err.code === '23505') return res.status(409).json({ error: 'Ese registro ya existe' });
+  if (err.code === '23503') return res.status(409).json({ error: 'No se puede completar: hay datos relacionados' });
+  console.error(`Error no manejado en ${req.method} ${req.path}:`, err);
+  res.status(500).json({ error: 'Ocurrió un error inesperado. Probá de nuevo en unos segundos.' });
 });
 
-// ============================================================
-// START
-// ============================================================
+// ── Arranque y apagado prolijo ───────────────────────────────
 async function start() {
   try {
     await initDB();
-    app.listen(PORT, () => {
-      console.log(`
-╔══════════════════════════════════════════════╗
-║  🚗 CheckCar API v1.0                      ║
-║  Puerto: ${PORT}                                ║
-║  Entorno: ${process.env.NODE_ENV || 'development'}                    ║
-╚══════════════════════════════════════════════╝
-      `);
+    const server = app.listen(config.port, () => {
+      console.log(`🚗 ${config.appName} API escuchando en el puerto ${config.port} (${config.isProd ? 'producción' : 'desarrollo'})`);
     });
+    const shutdown = signal => {
+      console.log(`${signal} recibido: cerrando…`);
+      server.close(() => pool.end().finally(() => process.exit(0)));
+      setTimeout(() => process.exit(1), 10000).unref();
+    };
+    process.on('SIGTERM', shutdown);
+    process.on('SIGINT', shutdown);
   } catch (err) {
     console.error('❌ Error al iniciar:', err);
     process.exit(1);
   }
 }
 
-start();
+process.on('unhandledRejection', err => console.error('Promesa rechazada sin manejar:', err));
+
+if (require.main === module) start();
+
+module.exports = app;

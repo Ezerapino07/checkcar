@@ -23,7 +23,21 @@ services:
       - key: PORT
         value: 10000
       - key: FRONTEND_URL
-        value: https://checkcar-app.onrender.com   # actualizar con tu URL real del frontend
+        value: https://checkcar-sable.vercel.app   # frontend publicado en Vercel (separar varias con coma)
+      - key: APP_URL
+        value: https://checkcar-sable.vercel.app   # links de los emails
+      - key: RESEND_API_KEY
+        sync: false        # cargar a mano en el dashboard de Render
+      - key: EMAIL_FROM
+        sync: false        # ej: CheckCar <no-reply@tu-dominio.com>
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ML_CLIENT_ID
+        sync: false
+      - key: ML_CLIENT_SECRET
+        sync: false
+      - key: ML_REDIRECT_URI
+        value: https://checkcar-api.onrender.com/api/ml/callback
 
   # ── Frontend ─────────────────────────────────────────────────
   - type: web
@@ -37,8 +51,17 @@ services:
         value: https://checkcar-api.onrender.com/api   # actualizar con tu URL real del backend
     headers:
       - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /assets/*
         name: Cache-Control
-        value: no-cache
+        value: public, max-age=31536000, immutable
     routes:
       - type: rewrite
         source: /*

@@ -1,64 +1,58 @@
 const jwt = require('jsonwebtoken');
+const { pool } = require('../database');
+const { config } = require('../config');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-cambiar-en-produccion';
-const JWT_EXPIRES = '7d';
-
-// Generar token
+// El token lleva la "versión" del usuario: al cambiar la contraseña o cerrar
+// todas las sesiones se incrementa y los tokens viejos dejan de servir.
 function generateToken(user) {
   return jwt.sign(
-    {
-      userId: user.id,
-      tenantId: user.tenant_id,
-      email: user.email,
-      rol: user.rol,
-      nombre: user.nombre,
-    },
-    JWT_SECRET,
-    { expiresIn: JWT_EXPIRES }
+    { sub: String(user.id), tid: user.tenant_id, tv: user.token_version || 0 },
+    config.jwtSecret,
+    { expiresIn: config.jwtExpires, algorithm: 'HS256' }
   );
 }
 
 // ============================================================
-// MIDDLEWARE: Verifica JWT y extrae tenant_id
-// Este es el CORAZÓN del multi-tenant security
+// Verifica el JWT y carga el usuario desde la base en cada request.
+// Así un usuario desactivado, un cambio de rol o un concesionario
+// suspendido tienen efecto inmediato. tenantId sale SIEMPRE de la base.
 // ============================================================
-function authMiddleware(req, res, next) {
-  const authHeader = req.headers.authorization;
+async function authMiddleware(req, res, next) {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) return res.status(401).json({ error: 'Iniciá sesión para continuar' });
 
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Token no proporcionado' });
+  let decoded;
+  try {
+    decoded = jwt.verify(header.slice(7), config.jwtSecret, { algorithms: ['HS256'] });
+  } catch (err) {
+    const msg = err.name === 'TokenExpiredError' ? 'Tu sesión venció, volvé a iniciar sesión' : 'Sesión inválida';
+    return res.status(401).json({ error: msg });
   }
 
-  const token = authHeader.split(' ')[1];
-
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-
-    // Inyectar datos del usuario y tenant en el request
-    // Esto es lo que garantiza que cada query sea del tenant correcto
-    req.user = {
-      id: decoded.userId,
-      tenantId: decoded.tenantId,
-      email: decoded.email,
-      rol: decoded.rol,
-      nombre: decoded.nombre,
-    };
-
+    const r = await pool.query(
+      `SELECT u.id, u.tenant_id, u.nombre, u.email, u.rol, u.activo, u.email_verified, u.token_version,
+              t.activo AS tenant_activo
+       FROM users u JOIN tenants t ON t.id = u.tenant_id
+       WHERE u.id = $1`,
+      [Number(decoded.sub)]
+    );
+    const u = r.rows[0];
+    if (!u || !u.activo || !u.tenant_activo || !u.email_verified || u.token_version !== decoded.tv) {
+      return res.status(401).json({ error: 'Tu sesión ya no es válida, volvé a iniciar sesión' });
+    }
+    req.user = { id: u.id, tenantId: u.tenant_id, email: u.email, rol: u.rol, nombre: u.nombre };
     next();
   } catch (err) {
-    if (err.name === 'TokenExpiredError') {
-      return res.status(401).json({ error: 'Token expirado, volvé a iniciar sesión' });
-    }
-    return res.status(401).json({ error: 'Token inválido' });
+    next(err);
   }
 }
 
-// Middleware: solo admins
 function adminOnly(req, res, next) {
-  if (req.user.rol !== 'admin') {
-    return res.status(403).json({ error: 'Acceso denegado: se requiere rol admin' });
+  if (req.user?.rol !== 'admin') {
+    return res.status(403).json({ error: 'Solo un administrador puede hacer esto' });
   }
   next();
 }
 
-module.exports = { generateToken, authMiddleware, adminOnly, JWT_SECRET };
+module.exports = { generateToken, authMiddleware, adminOnly };

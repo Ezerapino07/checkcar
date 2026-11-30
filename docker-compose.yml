@@ -1,15 +1,12 @@
-version: '3.8'
-
+# Entorno local completo. Copiá backend/.env.example a .env en la raíz y completá los valores.
 services:
   db:
-    image: postgres:15-alpine
-    restart: always
+    image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: autogestion
       POSTGRES_USER: autogestion_user
-      POSTGRES_PASSWORD: autogestion_pass_2024
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cambiar_esta_clave}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,26 +17,27 @@ services:
 
   backend:
     build: ./backend
-    restart: always
+    restart: unless-stopped
     ports:
       - "3001:3001"
+    env_file: .env
     environment:
-      DATABASE_URL: postgresql://autogestion_user:autogestion_pass_2024@db:5432/autogestion
-      JWT_SECRET: tu_clave_secreta_super_segura_cambiar_esto_2024
+      DATABASE_URL: postgresql://autogestion_user:${POSTGRES_PASSWORD:-cambiar_esta_clave}@db:5432/autogestion
       PORT: 3001
-      NODE_ENV: production
+      NODE_ENV: development
       FRONTEND_URL: http://localhost:5173
     depends_on:
       db:
         condition: service_healthy
 
   frontend:
-    build: ./frontend
-    restart: always
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:3001/api
+    restart: unless-stopped
     ports:
-      - "5173:5173"
-    environment:
-      VITE_API_URL: http://localhost:3001/api
+      - "5173:3000"
     depends_on:
       - backend
 
