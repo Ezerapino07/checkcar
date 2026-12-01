@@ -107,7 +107,7 @@ export default function Financing() {
                       <label className="field-label" htmlFor="sim-veh">Vehículo en stock</label>
                       <select id="sim-veh" className="select" value={vehicleId} onChange={e => { setVehicleId(e.target.value); setAnticipoMonto(null); }}>
                         <option value="">Elegí un vehículo…</option>
-                        {stock.map(v => <option key={v.id} value={v.id}>{vehicleTitle(v)}{v.anio ? ` ${v.anio}` : ''}{v.patente ? ` · ${v.patente}` : ''} — {v.precioVenta ? fmtMoney(v.precioVenta) : 'sin precio'}</option>)}
+                        {stock.map(v => <option key={v.id} value={v.id}>{vehicleTitle(v)}{v.anio && !vehicleTitle(v).includes(String(v.anio)) ? ` ${v.anio}` : ''}{v.patente ? ` · ${v.patente}` : ''} — {v.precioVenta ? fmtMoney(v.precioVenta) : 'sin precio'}</option>)}
                       </select>
                     </div>
                     {vehicle && (
