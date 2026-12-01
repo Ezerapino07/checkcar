@@ -256,6 +256,14 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_publications_vehicle ON publications(tenant_id, vehicle_id);
     `,
   },
+  {
+    // Marca de datos de ejemplo: se pueden borrar sin tocar los datos reales
+    name: '005_demo_flag',
+    sql: `
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE clients ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false;
+    `,
+  },
 ];
 
 async function initDB() {

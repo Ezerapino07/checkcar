@@ -93,5 +93,24 @@ router.put('/finance', adminOnly, ah(async (req, res) => {
   res.json(await tenantPayload(req.user.tenantId));
 }));
 
+// ── Datos de ejemplo (solo administradores) ──
+const demo = require('../services/demoData');
+
+router.get('/demo-data', adminOnly, ah(async (req, res) => {
+  res.json(await demo.countDemo(req.user.tenantId, pool));
+}));
+
+router.post('/demo-data', adminOnly, ah(async (req, res) => {
+  const r = await demo.loadDemoData(req.user.tenantId);
+  await logActivity(req, `Cargó datos de ejemplo (${r.vehiculos} vehículos, ${r.clientes} clientes)`, 'tenant');
+  res.status(201).json(r);
+}));
+
+router.delete('/demo-data', adminOnly, ah(async (req, res) => {
+  const r = await demo.deleteDemoData(req.user.tenantId);
+  await logActivity(req, `Borró los datos de ejemplo (${r.vehiculos} vehículos, ${r.clientes} clientes)`, 'tenant');
+  res.json(r);
+}));
+
 module.exports = router;
 module.exports.tenantPayload = tenantPayload;

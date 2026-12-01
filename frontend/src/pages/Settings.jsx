@@ -6,6 +6,7 @@ import { fmtDateTime } from '../lib/format';
 import { useAuth } from '../context/auth';
 import { useUi } from '../context/ui';
 import { useTheme } from '../context/theme';
+import { useData } from '../context/data';
 import { Alert, Badge, Button, Card, Input, Modal, PageHeader, PageLoading, PasswordInput, Segmented, Select, Switch, Tabs } from '../components/ui';
 import { MLConnectCard } from '../components/ml';
 import { I } from '../components/icons';
@@ -70,7 +71,53 @@ function TenantTab() {
           </div>
         </Card>
       </form>
+      <DemoDataCard />
     </div>
+  );
+}
+
+// ── Datos de ejemplo: se cargan y se borran sin tocar los datos reales ──
+function DemoDataCard() {
+  const { toast, confirm } = useUi();
+  const { reload } = useData();
+  const [count, setCount] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.get('/tenant/demo-data').then(setCount).catch(() => {}); }, []);
+  const has = count && (count.vehiculos || count.clientes);
+
+  const load = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post('/tenant/demo-data');
+      setCount(r); await reload();
+      toast.success(`Listo: se cargaron ${r.vehiculos} vehículos y ${r.clientes} clientes de ejemplo`);
+    } catch (e) { toast.error(e.message); }
+    setBusy(false);
+  };
+  const remove = async () => {
+    if (!(await confirm({ title: 'Borrar datos de ejemplo', message: `Se borran ${count.vehiculos} vehículos (con sus ventas, gastos y fotos) y ${count.clientes} clientes de ejemplo. Tus datos reales no se tocan. No se puede deshacer.`, confirmText: 'Borrar datos de ejemplo', danger: true }))) return;
+    setBusy(true);
+    try {
+      await api.del('/tenant/demo-data');
+      setCount({ vehiculos: 0, clientes: 0 }); await reload();
+      toast.success('Datos de ejemplo borrados');
+    } catch (e) { toast.error(e.message); }
+    setBusy(false);
+  };
+
+  return (
+    <Card title="Datos de ejemplo" subtitle="Vehículos en stock, vendidos, ventas y clientes ficticios para probar el sistema. Se borran con un clic sin afectar tus datos reales.">
+      <div className="row wrap" style={{ justifyContent: 'space-between', gap: 12 }}>
+        <span className="small muted">
+          {count === null ? 'Consultando…' : has
+            ? <>Cargados: <b>{count.vehiculos}</b> vehículos y <b>{count.clientes}</b> clientes de ejemplo.</>
+            : 'No hay datos de ejemplo cargados.'}
+        </span>
+        {has
+          ? <Button variant="danger-soft" onClick={remove} loading={busy} icon={<I.Trash size={15} />}>Borrar datos de ejemplo</Button>
+          : <Button variant="secondary" onClick={load} loading={busy} disabled={count === null} icon={<I.Sparkles size={15} />}>Cargar datos de ejemplo</Button>}
+      </div>
+    </Card>
   );
 }
 
