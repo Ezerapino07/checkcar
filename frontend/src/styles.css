@@ -348,6 +348,33 @@ input[type='number']::-webkit-inner-spin-button { opacity: .4; }
 @keyframes shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
 .page-loading { min-height: 60vh; display: flex; align-items: center; justify-content: center; }
 
+/* Rueda quemando caucho (pantalla de carga). La rueda gira en sentido horario,
+   así que en el piso el neumático empuja hacia la izquierda: el humo sale para ese lado. */
+.burnout { position: relative; display: inline-block; width: 48px; height: 48px; }
+.burnout .spinner-lg { position: relative; z-index: 1; animation-duration: .5s; }
+.burnout::after { /* sombra en el piso */
+  content: ''; position: absolute; left: 4px; right: 4px; bottom: -5px; height: 6px;
+  border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.25), transparent);
+}
+.burnout-smoke i {
+  position: absolute; left: 12px; bottom: -4px; width: 20px; height: 20px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(128,128,138,.95) 0%, rgba(128,128,138,.6) 45%, transparent 72%);
+  filter: blur(1px); opacity: 0;
+  animation: smoke 1.6s ease-out infinite;
+}
+.burnout-smoke i:nth-child(1) { --dx: -46px; --dy: -14px; animation-delay: 0s; }
+.burnout-smoke i:nth-child(2) { --dx: -38px; --dy: -30px; animation-delay: .32s; }
+.burnout-smoke i:nth-child(3) { --dx: -54px; --dy: -22px; animation-delay: .64s; }
+.burnout-smoke i:nth-child(4) { --dx: -30px; --dy: -40px; animation-delay: .96s; }
+.burnout-smoke i:nth-child(5) { --dx: -50px; --dy: -8px;  animation-delay: 1.28s; }
+@keyframes smoke {
+  0%   { transform: translate(0, 0) scale(.3); opacity: 0; }
+  12%  { opacity: 1; }
+  45%  { opacity: .8; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(2.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .burnout-smoke i { animation-duration: 3.2s; } }
+
 /* ── Tabs ── */
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 20px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }

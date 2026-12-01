@@ -196,7 +196,15 @@ export function Empty({ icon, title, children, action }) {
 }
 
 export const Spinner = ({ large }) => <span className={cx('spinner', large && 'spinner-lg')} role="status" aria-label="Cargando" />;
-export const PageLoading = () => <div className="page-loading"><Spinner large /></div>;
+// Rueda grande "quemando caucho": gira y larga humo hacia atrás desde el piso.
+export const PageLoading = () => (
+  <div className="page-loading">
+    <span className="burnout">
+      <span className="burnout-smoke" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+      <Spinner large />
+    </span>
+  </div>
+);
 export const Skeleton = ({ h = 16, w = '100%', style }) => <div className="skeleton" style={{ height: h, width: w, ...style }} />;
 
 export function Modal({ open = true, title, onClose, children, footer, width = 820, closeOnBackdrop = true }) {
